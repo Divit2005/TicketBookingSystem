@@ -4,7 +4,13 @@ import jakarta.persistence.*;
 import lombok.*;
 
 @Entity
-@Table(name = "seats")
+@Table(
+    name = "seats",
+    uniqueConstraints = @UniqueConstraint(
+        name = "uq_seats_movie_row_num",
+        columnNames = {"movie_id", "row_char", "seat_number"}
+    )
+)
 @Getter
 @Setter
 @NoArgsConstructor

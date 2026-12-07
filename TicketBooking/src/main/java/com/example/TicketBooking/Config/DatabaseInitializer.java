@@ -3,6 +3,7 @@ package com.example.TicketBooking.Config;
 import com.example.TicketBooking.Model.Movie;
 import com.example.TicketBooking.Model.ScreenType;
 import com.example.TicketBooking.Repo.MovieRepo;
+import com.example.TicketBooking.Service.BookingService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -19,6 +20,9 @@ public class DatabaseInitializer implements CommandLineRunner {
 
     @Autowired
     private MovieRepo movieRepo;
+
+    @Autowired
+    private BookingService bookingService;
 
     @Override
     public void run(String... args) {
@@ -107,6 +111,25 @@ public class DatabaseInitializer implements CommandLineRunner {
             }
         } catch (Exception e) {
             System.err.println(">>> Movie seed notice: " + e.getMessage());
+        }
+
+        try {
+            // Remove any duplicate seats created by earlier concurrent lazy-seeding, keeping booked rows if any
+            jdbcTemplate.execute(
+                    "DELETE FROM seats a USING seats b " +
+                    "WHERE a.movie_id = b.movie_id " +
+                    "AND a.row_char = b.row_char " +
+                    "AND a.seat_number = b.seat_number " +
+                    "AND ((COALESCE(a.is_booked, false) = false AND COALESCE(b.is_booked, false) = true) " +
+                    "OR (COALESCE(a.is_booked, false) = COALESCE(b.is_booked, false) AND a.id > b.id))"
+            );
+            jdbcTemplate.execute(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS uq_seats_movie_row_num ON seats (movie_id, row_char, seat_number)"
+            );
+            movieRepo.findAll().forEach(movie -> bookingService.ensureSeatsExistForMovie(movie.getId()));
+            System.out.println(">>> Seat uniqueness constraint and initial movie seats verified.");
+        } catch (Exception e) {
+            System.err.println(">>> Seat schema/seed notice: " + e.getMessage());
         }
     }
 }

@@ -5,6 +5,7 @@ import com.example.TicketBooking.Model.BookingRequest;
 import com.example.TicketBooking.Model.Seat;
 import com.example.TicketBooking.Service.BookingService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -37,9 +38,12 @@ public class BookingController {
             String userEmail = authentication.getName();
             BookingHistoryDTO booking = bookingService.bookTickets(userEmail, request);
             return ResponseEntity.status(HttpStatus.CREATED).body(booking);
-        } catch (IllegalStateException e) {
-            // 409 Conflict: Seat already booked by another concurrent user
-            return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", e.getMessage()));
+        } catch (IllegalStateException | ConcurrencyFailureException e) {
+            // 409 Conflict: Seat already booked or locked by another concurrent user
+            String msg = (e instanceof ConcurrencyFailureException)
+                    ? "Selected seat(s) are currently being booked by another user. Please try again."
+                    : e.getMessage();
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", msg));
         } catch (IllegalArgumentException e) {
             // 400 Bad Request: Insufficient balance or invalid input
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("error", e.getMessage()));

@@ -36,35 +36,39 @@ public class BookingService {
     private PaymentRepo paymentRepo;
 
     /**
-     * Concurrency-safe ticket booking with Pessimistic Locking.
+     * Concurrency-safe ticket booking with Pessimistic Locking + Atomic DB Conditional Update.
      * Prevents race conditions where two or more users attempt to book the same seat simultaneously.
      */
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public BookingHistoryDTO bookTickets(String userEmail, BookingRequest request) {
-        // 1. Fetch User
-        User user = userRepo.findByEmail(userEmail)
+        // 1. Fetch & Lock User (prevents concurrent double-spend on the same wallet)
+        User user = userRepo.findByEmailWithLock(userEmail)
                 .orElseThrow(() -> new IllegalArgumentException("User not found with email: " + userEmail));
 
         // 2. Fetch Movie
         Movie movie = movieRepo.findById(request.getMovieId())
                 .orElseThrow(() -> new IllegalArgumentException("Movie not found with ID: " + request.getMovieId()));
 
-        // Ensure seats exist for this movie in DB
+        // Ensure seats exist for this movie without loading Seat entities into Hibernate L1 cache
         ensureSeatsExistForMovie(movie.getId());
 
-        // 3. Acquire Pessimistic Row Lock on Requested Seats
+        // 3. Acquire Pessimistic Row Lock on Requested Seats (ordered by id to prevent deadlocks)
         List<Seat> seatsToBook;
+        int requestedCount;
         if (request.getSeatIds() != null && !request.getSeatIds().isEmpty()) {
-            seatsToBook = seatRepo.findAllByIdWithLock(request.getSeatIds());
+            List<Long> uniqueIds = request.getSeatIds().stream().distinct().toList();
+            requestedCount = uniqueIds.size();
+            seatsToBook = seatRepo.findAllByIdWithLock(uniqueIds);
         } else if (request.getSeatNumbers() != null && !request.getSeatNumbers().isEmpty()) {
-            seatsToBook = seatRepo.findSeatsByMovieIdAndCodesWithLock(movie.getId(), request.getSeatNumbers());
+            List<String> uniqueCodes = request.getSeatNumbers().stream()
+                    .map(code -> code.trim().toUpperCase())
+                    .distinct()
+                    .toList();
+            requestedCount = uniqueCodes.size();
+            seatsToBook = seatRepo.findSeatsByMovieIdAndCodesWithLock(movie.getId(), uniqueCodes);
         } else {
             throw new IllegalArgumentException("No seats specified for booking.");
         }
-
-        int requestedCount = (request.getSeatIds() != null && !request.getSeatIds().isEmpty())
-                ? request.getSeatIds().size()
-                : request.getSeatNumbers().size();
 
         if (seatsToBook.size() != requestedCount) {
             throw new IllegalArgumentException("One or more selected seats do not exist for this movie.");
@@ -93,19 +97,22 @@ public class BookingService {
         double convenienceFee = seatsToBook.size() * 25.0;
         double grandTotal = Math.round((seatTotal + convenienceFee) * 100.0) / 100.0;
 
-        // 6. Check Fake Wallet Balance
+        // 6. Check Wallet Balance
         if (user.getBalance() == null || user.getBalance() < grandTotal) {
             double currentBal = user.getBalance() != null ? user.getBalance() : 0.0;
             throw new IllegalArgumentException("Insufficient wallet balance! Required: ₹" + grandTotal + ", Available: ₹" + currentBal);
         }
 
-        // 7. Deduct User Wallet Balance
+        // 7. Atomically mark seats as booked in DB ONLY if is_booked is still false
+        List<Long> lockedSeatIds = seatsToBook.stream().map(Seat::getId).toList();
+        int updatedRows = seatRepo.markSeatsBookedIfAvailable(lockedSeatIds);
+        if (updatedRows != lockedSeatIds.size()) {
+            throw new IllegalStateException("One or more selected seats have already been booked by another user! Please select different seats.");
+        }
+
+        // 8. Deduct User Wallet Balance
         user.setBalance(Math.round((user.getBalance() - grandTotal) * 100.0) / 100.0);
         userRepo.save(user);
-
-        // 8. Mark Seats as Booked
-        seatsToBook.forEach(seat -> seat.setIsBooked(true));
-        seatRepo.saveAll(seatsToBook);
 
         // 9. Create & Save Booking
         List<String> seatLabels = seatsToBook.stream()
@@ -210,11 +217,11 @@ public class BookingService {
 
     /**
      * Seeds initial movie seats if not already present in the database.
+     * Uses existsByMovieId to avoid loading Seat entities into Hibernate's L1 cache before locking.
      */
     @Transactional
-    public void ensureSeatsExistForMovie(Long movieId) {
-        List<Seat> existing = seatRepo.findByMovieId(movieId);
-        if (existing.isEmpty()) {
+    public synchronized void ensureSeatsExistForMovie(Long movieId) {
+        if (!seatRepo.existsByMovieId(movieId)) {
             List<Seat> seedSeats = new ArrayList<>();
             // Row A: VIP (8 seats)
             for (int i = 1; i <= 8; i++) {
