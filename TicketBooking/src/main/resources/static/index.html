@@ -1,4 +1,4 @@
-`<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
@@ -966,7 +966,7 @@
             return m > 0 ? `${h}h ${m}m` : `${h}h`;
         }
 
-        const API_BASE = (window.location.port === '8080') ? '' : 'http://localhost:8080';
+        const API_BASE = (window.location.protocol === 'file:') ? 'http://localhost:8080' : '';
 
         async function fetchMovies() {
             const grid = document.getElementById('movieGrid');

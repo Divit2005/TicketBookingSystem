@@ -7,6 +7,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -21,16 +22,26 @@ public class AuthService {
     @Autowired
     private AuthenticationManager authenticationManager;
 
+    @Autowired
+    private PasswordEncoder passwordEncoder;
+
     public AuthResponse register(RegisterRequest request) {
-        if (userRepo.existsByEmail(request.getEmail())) {
+        if (request.getName() == null || request.getName().isBlank()
+                || request.getEmail() == null || request.getEmail().isBlank()
+                || request.getPassword() == null || request.getPassword().isBlank()) {
+            throw new IllegalArgumentException("Name, email, and password are required.");
+        }
+
+        String normalizedEmail = request.getEmail().trim().toLowerCase();
+        if (userRepo.existsByEmail(normalizedEmail)) {
             throw new IllegalArgumentException("User with this email already exists!");
         }
 
         User user = User.builder()
-                .name(request.getName())
-                .email(request.getEmail())
-                .password(request.getPassword()) // Plaintext for now as requested
-                .role(request.getRole() != null ? request.getRole() : UserRole.ROLE_USER)
+                .name(request.getName().trim())
+                .email(normalizedEmail)
+                .password(passwordEncoder.encode(request.getPassword()))
+                .role(UserRole.ROLE_USER)
                 .balance(10000.0)
                 .build();
 
@@ -49,15 +60,16 @@ public class AuthService {
     }
 
     public AuthResponse login(AuthRequest request) {
+        String normalizedEmail = request.getEmail() != null ? request.getEmail().trim().toLowerCase() : "";
         try {
             authenticationManager.authenticate(
-                    new UsernamePasswordAuthenticationToken(request.getEmail(), request.getPassword())
+                    new UsernamePasswordAuthenticationToken(normalizedEmail, request.getPassword())
             );
         } catch (BadCredentialsException e) {
             throw new BadCredentialsException("Invalid email or password!");
         }
 
-        User user = userRepo.findByEmail(request.getEmail())
+        User user = userRepo.findByEmail(normalizedEmail)
                 .orElseThrow(() -> new RuntimeException("User not found!"));
 
         String jwtToken = jwtService.generateToken(user.getEmail());

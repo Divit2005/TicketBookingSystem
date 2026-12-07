@@ -1,15 +1,24 @@
 package com.example.TicketBooking.Config;
 
+import com.example.TicketBooking.Model.Movie;
+import com.example.TicketBooking.Model.ScreenType;
+import com.example.TicketBooking.Repo.MovieRepo;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
+
+import java.time.LocalDateTime;
+import java.util.List;
 
 @Component
 public class DatabaseInitializer implements CommandLineRunner {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private MovieRepo movieRepo;
 
     @Override
     public void run(String... args) {
@@ -20,6 +29,84 @@ public class DatabaseInitializer implements CommandLineRunner {
             System.out.println(">>> Database Schema synchronized: 'balance' column verified on 'users' table.");
         } catch (Exception e) {
             System.err.println(">>> DatabaseInitializer notice: " + e.getMessage());
+        }
+
+        try {
+            if (movieRepo.count() == 0) {
+                LocalDateTime baseShow = LocalDateTime.now().plusDays(1).withHour(19).withMinute(30).withSecond(0).withNano(0);
+                List<Movie> starterMovies = List.of(
+                        Movie.builder()
+                                .title("Inception")
+                                .genre("Sci-Fi")
+                                .language("English")
+                                .durationMinutes(148)
+                                .theatreName("PVR IMAX")
+                                .theatreLocation("Forum Mall, Koramangala")
+                                .screenType(ScreenType.IMAX_3D)
+                                .showTime(baseShow)
+                                .price(350.0)
+                                .build(),
+                        Movie.builder()
+                                .title("Interstellar")
+                                .genre("Adventure")
+                                .language("English")
+                                .durationMinutes(169)
+                                .theatreName("INOX Laserplex")
+                                .theatreLocation("Garuda Mall, MG Road")
+                                .screenType(ScreenType.IMAX_3D)
+                                .showTime(baseShow.plusHours(3))
+                                .price(380.0)
+                                .build(),
+                        Movie.builder()
+                                .title("The Dark Knight")
+                                .genre("Action")
+                                .language("English")
+                                .durationMinutes(152)
+                                .theatreName("Cinepolis 4DX")
+                                .theatreLocation("Orion Mall, Rajajinagar")
+                                .screenType(ScreenType.FOUR_DX)
+                                .showTime(baseShow.plusDays(1))
+                                .price(420.0)
+                                .build(),
+                        Movie.builder()
+                                .title("Dangal")
+                                .genre("Biography")
+                                .language("Hindi")
+                                .durationMinutes(161)
+                                .theatreName("PVR Gold Class")
+                                .theatreLocation("Phoenix Marketcity, Whitefield")
+                                .screenType(ScreenType.STANDARD_2D)
+                                .showTime(baseShow.plusDays(1).plusHours(2))
+                                .price(260.0)
+                                .build(),
+                        Movie.builder()
+                                .title("Avatar: The Way of Water")
+                                .genre("Sci-Fi")
+                                .language("English")
+                                .durationMinutes(192)
+                                .theatreName("IMAX Phoenix")
+                                .theatreLocation("Mantri Square, Malleshwaram")
+                                .screenType(ScreenType.IMAX_3D)
+                                .showTime(baseShow.plusDays(2))
+                                .price(400.0)
+                                .build(),
+                        Movie.builder()
+                                .title("Oppenheimer")
+                                .genre("Drama")
+                                .language("English")
+                                .durationMinutes(180)
+                                .theatreName("PVR Director's Cut")
+                                .theatreLocation("UB City, Vittal Mallya Road")
+                                .screenType(ScreenType.STANDARD_2D)
+                                .showTime(baseShow.plusDays(2).plusHours(3))
+                                .price(320.0)
+                                .build()
+                );
+                movieRepo.saveAll(starterMovies);
+                System.out.println(">>> Seeded " + starterMovies.size() + " starter movies into 'movies' table.");
+            }
+        } catch (Exception e) {
+            System.err.println(">>> Movie seed notice: " + e.getMessage());
         }
     }
 }

@@ -1006,7 +1006,7 @@
     </div>
 
     <script>
-        const API_BASE = 'http://localhost:8080';
+        const API_BASE = (window.location.protocol === 'file:') ? 'http://localhost:8080' : '';
         
         // URL Param
         const urlParams = new URLSearchParams(window.location.search);
@@ -1343,12 +1343,20 @@
                     .join('');
             }
 
-            const basePrice = (movie ? movie.price : 250) * count;
+            const unitBase = movie && movie.price ? movie.price : 250;
+            const seatTotal = Array.from(selectedSeats).reduce((sum, code) => {
+                const seatObj = dbSeats.find(s => `${s.rowChar}${s.seatNumber}` === code);
+                const row = code.charAt(0);
+                const tier = seatObj ? seatObj.seatType : (row === 'A' ? 'VIP' : (['B', 'C', 'D'].includes(row) ? 'PREMIUM' : 'REGULAR'));
+                if (tier === 'VIP') return sum + unitBase * 1.4;
+                if (tier === 'PREMIUM') return sum + unitBase * 1.2;
+                return sum + unitBase;
+            }, 0);
             const taxFee = count > 0 ? (count * 25.00) : 0;
-            const total = basePrice + taxFee;
+            const total = Math.round((seatTotal + taxFee) * 100) / 100;
 
             document.getElementById('ticketCountLabel').innerText = count;
-            document.getElementById('subTotalLabel').innerText = `₹${basePrice.toFixed(2)}`;
+            document.getElementById('subTotalLabel').innerText = `₹${seatTotal.toFixed(2)}`;
             document.getElementById('taxFeeLabel').innerText = `₹${taxFee.toFixed(2)}`;
             document.getElementById('grandTotalLabel').innerText = `₹${total.toFixed(2)}`;
 
